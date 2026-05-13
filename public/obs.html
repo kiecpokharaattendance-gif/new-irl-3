@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<title>OBS — LiveRelay</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{background:#000;overflow:hidden;width:100vw;height:100vh}
+  video{width:100%;height:100%;object-fit:contain;display:block}
+  #info{position:fixed;top:10px;left:10px;font-family:monospace;font-size:11px;
+    color:#fff;background:rgba(0,0,0,0.65);padding:4px 10px;border-radius:4px;opacity:.8}
+</style>
+</head>
+<body>
+<video id="v" autoplay playsinline muted></video>
+<div id="info">Waiting for phone...</div>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const room = new URLSearchParams(location.search).get('room') || 'nx100';
+const socket = io();
+let pc = null;
+const ICE = {iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]};
+
+function info(t){ document.getElementById('info').textContent = t; }
+
+function connect(){ socket.emit('viewer-join',{roomId:room}); }
+
+socket.on('waiting-for-broadcaster', () => info('Phone not streaming yet. Waiting...'));
+socket.on('broadcaster-ready', () => { info('Phone connected! Setting up...'); connect(); });
+
+socket.on('offer', async ({from,offer}) => {
+  info('Connecting...');
+  pc = new RTCPeerConnection(ICE);
+  pc.ontrack = ({streams}) => {
+    document.getElementById('v').srcObject = streams[0];
+    info(`LIVE · Room: ${room}`);
+    setTimeout(()=>document.getElementById('info').style.display='none', 4000);
+  };
+  pc.onicecandidate = ({candidate}) => {
+    if(candidate) socket.emit('ice-candidate',{to:from,candidate});
+  };
+  pc.onconnectionstatechange = () => {
+    if(['disconnected','failed'].includes(pc.connectionState)){
+      info('Reconnecting...'); document.getElementById('info').style.display='';
+      setTimeout(connect, 3000);
+    }
+  };
+  await pc.setRemoteDescription(new RTCSessionDescription(offer));
+  const answer = await pc.createAnswer();
+  await pc.setLocalDescription(answer);
+  socket.emit('answer',{to:from,answer});
+});
+
+socket.on('ice-candidate',({candidate})=>pc?.addIceCandidate(new RTCIceCandidate(candidate)));
+socket.on('broadcaster-disconnected',()=>{
+  document.getElementById('v').srcObject=null;
+  document.getElementById('info').style.display='';
+  info('Phone disconnected. Waiting...');
+  setTimeout(connect,3000);
+});
+
+connect();
+</script>
+</body>
+</html>

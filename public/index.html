@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<title>📱 LiveRelay — Phone Broadcaster</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow:wght@400;600;800&display=swap');
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --bg:#07090d;--surface:#0f1318;--border:#1a2030;
+    --accent:#00e5ff;--green:#00ff88;--red:#ff3d71;
+    --text:#e2e8f0;--muted:#4a5568;
+    --mono:'Share Tech Mono',monospace;--sans:'Barlow',sans-serif;
+  }
+  body{background:var(--bg);color:var(--text);font-family:var(--sans);
+    min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;
+    align-items:center;padding:1.5rem 1rem;padding-bottom:env(safe-area-inset-bottom,1rem);}
+
+  h1{font-size:1.8rem;font-weight:800;color:var(--accent);
+    text-shadow:0 0 20px rgba(0,229,255,0.35);letter-spacing:-0.02em;}
+  .sub{font-family:var(--mono);font-size:0.65rem;color:var(--muted);
+    letter-spacing:0.15em;text-transform:uppercase;margin-top:0.3rem;margin-bottom:1.5rem;}
+
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:14px;
+    padding:1.25rem;width:100%;max-width:480px;margin-bottom:1rem;}
+  .label{font-family:var(--mono);font-size:0.65rem;color:var(--muted);
+    letter-spacing:0.12em;text-transform:uppercase;margin-bottom:0.6rem;}
+
+  select{width:100%;background:var(--bg);border:1px solid var(--border);
+    color:var(--text);font-family:var(--mono);font-size:0.82rem;
+    padding:0.7rem 1rem;border-radius:8px;outline:none;margin-bottom:0.75rem;
+    -webkit-appearance:none;appearance:none;}
+  select:focus{border-color:var(--accent);}
+
+  input[type=text]{width:100%;background:var(--bg);border:1px solid var(--border);
+    color:var(--text);font-family:var(--mono);font-size:0.85rem;
+    padding:0.7rem 1rem;border-radius:8px;outline:none;margin-bottom:0.75rem;}
+  input:focus{border-color:var(--accent);}
+
+  .btn{width:100%;font-family:var(--sans);font-weight:700;font-size:1rem;
+    padding:0.9rem;border:none;border-radius:10px;cursor:pointer;
+    transition:all 0.2s;letter-spacing:0.03em;}
+  .btn-go{background:var(--accent);color:#000;}
+  .btn-go:active{transform:scale(0.97);}
+  .btn-stop{background:var(--red);color:#fff;display:none;}
+
+  video{width:100%;border-radius:10px;background:#000;
+    aspect-ratio:16/9;object-fit:cover;display:block;}
+
+  .status-row{display:flex;align-items:center;gap:0.75rem;margin-top:0.8rem;flex-wrap:wrap;}
+  .badge{font-family:var(--mono);font-size:0.65rem;padding:0.28rem 0.7rem;
+    border-radius:4px;letter-spacing:0.1em;text-transform:uppercase;}
+  .off{background:#111;color:var(--muted);border:1px solid var(--border);}
+  .live{background:rgba(0,255,136,0.1);color:var(--green);
+    border:1px solid rgba(0,255,136,0.3);animation:pulse 2s infinite;}
+  .err{background:rgba(255,61,113,0.1);color:var(--red);border:1px solid rgba(255,61,113,0.3);}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:0.5}}
+
+  .stat{font-family:var(--mono);font-size:0.72rem;color:var(--muted);}
+  .stat b{color:var(--accent);}
+
+  .obs-box{background:var(--bg);border:1px solid var(--border);border-radius:8px;
+    padding:0.75rem;margin-top:0.75rem;}
+  .obs-url{font-family:var(--mono);font-size:0.7rem;color:var(--accent);
+    word-break:break-all;margin-bottom:0.5rem;}
+  .btn-copy{width:auto;padding:0.4rem 1rem;font-size:0.8rem;
+    background:var(--border);color:var(--text);border-radius:6px;
+    border:none;cursor:pointer;font-family:var(--sans);font-weight:600;}
+
+  .log{font-family:var(--mono);font-size:0.68rem;color:var(--muted);
+    max-height:100px;overflow-y:auto;line-height:1.9;}
+  .ok{color:var(--green)}.er{color:var(--red)}.inf{color:var(--accent)}
+</style>
+</head>
+<body>
+
+<h1>📱 LiveRelay</h1>
+<p class="sub">Phone → Railway → OBS</p>
+
+<!-- Camera Setup -->
+<div class="card">
+  <div class="label">Camera Source</div>
+  <select id="videoSrc"></select>
+  <select id="audioSrc"></select>
+  <div class="label">Room Name</div>
+  <input type="text" id="roomId" value="nx100" placeholder="e.g. nx100"/>
+  <button class="btn btn-go" id="startBtn" onclick="start()">▶ Start Streaming</button>
+  <button class="btn btn-stop" id="stopBtn" onclick="stop()">■ Stop</button>
+</div>
+
+<!-- Preview -->
+<div class="card">
+  <div class="label">Camera Preview</div>
+  <video id="preview" autoplay muted playsinline></video>
+  <div class="status-row">
+    <span class="badge off" id="badge">● OFFLINE</span>
+    <span class="stat">OBS viewers: <b id="viewers">0</b></span>
+  </div>
+  <div class="obs-box" id="obsBox" style="display:none">
+    <div class="label">Paste this URL into OBS Browser Source:</div>
+    <div class="obs-url" id="obsUrl"></div>
+    <button class="btn-copy" onclick="copyOBS()">📋 Copy OBS URL</button>
+  </div>
+</div>
+
+<!-- Log -->
+<div class="card">
+  <div class="label">Log</div>
+  <div class="log" id="log"></div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket = io();
+let stream = null;
+const peers = {};
+let viewers = 0;
+
+const ICE = {iceServers:[
+  {urls:'stun:stun.l.google.com:19302'},
+  {urls:'stun:stun1.l.google.com:19302'}
+]};
+
+async function enumDevices() {
+  try {
+    await navigator.mediaDevices.getUserMedia({video:true,audio:true}).catch(()=>{});
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    const vs = document.getElementById('videoSrc');
+    const as = document.getElementById('audioSrc');
+    vs.innerHTML = ''; as.innerHTML = '';
+    devs.forEach(d => {
+      const o = document.createElement('option');
+      o.value = d.deviceId;
+      o.text = d.label || `${d.kind} (${d.deviceId.slice(0,6)})`;
+      if(d.kind==='videoinput') vs.appendChild(o);
+      if(d.kind==='audioinput') as.appendChild(o);
+    });
+    log('inf', `${vs.options.length} video source(s) found`);
+    // Auto-select external/capture card if available
+    Array.from(vs.options).forEach((o,i) => {
+      const l = o.text.toLowerCase();
+      if(l.includes('usb')||l.includes('capture')||l.includes('hdmi')||l.includes('cam link')||l.includes('external')) {
+        vs.selectedIndex = i;
+        log('ok', `Auto-selected: ${o.text}`);
+      }
+    });
+  } catch(e) { log('er','Could not enumerate devices: '+e.message); }
+}
+
+async function start() {
+  const roomId = document.getElementById('roomId').value.trim() || 'nx100';
+  const vid = document.getElementById('videoSrc').value;
+  const aud = document.getElementById('audioSrc').value;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { deviceId: vid ? {exact:vid} : undefined, width:1280, height:720, frameRate:30 },
+      audio: { deviceId: aud ? {exact:aud} : undefined }
+    });
+    document.getElementById('preview').srcObject = stream;
+    socket.emit('broadcaster-join', { roomId });
+    document.getElementById('startBtn').style.display = 'none';
+    document.getElementById('stopBtn').style.display = 'block';
+    document.getElementById('badge').className = 'badge live';
+    document.getElementById('badge').textContent = '● LIVE';
+    showOBS(roomId);
+    log('ok', `Streaming room "${roomId}"`);
+  } catch(e) {
+    log('er','Camera error: '+e.message);
+    document.getElementById('badge').className = 'badge err';
+    document.getElementById('badge').textContent = '● ERROR';
+  }
+}
+
+function stop() {
+  stream?.getTracks().forEach(t=>t.stop());
+  Object.values(peers).forEach(p=>p.close());
+  Object.keys(peers).forEach(k=>delete peers[k]);
+  document.getElementById('preview').srcObject = null;
+  document.getElementById('startBtn').style.display = 'block';
+  document.getElementById('stopBtn').style.display = 'none';
+  document.getElementById('badge').className = 'badge off';
+  document.getElementById('badge').textContent = '● OFFLINE';
+  document.getElementById('obsBox').style.display = 'none';
+  viewers = 0; document.getElementById('viewers').textContent = 0;
+  log('inf','Stopped');
+}
+
+socket.on('viewer-request', async ({viewerId}) => {
+  const pc = new RTCPeerConnection(ICE);
+  peers[viewerId] = pc;
+  stream.getTracks().forEach(t=>pc.addTrack(t,stream));
+  pc.onicecandidate = ({candidate}) => {
+    if(candidate) socket.emit('ice-candidate',{to:viewerId,candidate});
+  };
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  socket.emit('offer',{to:viewerId,offer});
+  viewers++; document.getElementById('viewers').textContent = viewers;
+  log('ok','OBS connected ('+viewers+' viewer(s))');
+});
+
+socket.on('answer', async ({from,answer}) => {
+  await peers[from]?.setRemoteDescription(new RTCSessionDescription(answer));
+});
+
+socket.on('ice-candidate', ({from,candidate}) => {
+  peers[from]?.addIceCandidate(new RTCIceCandidate(candidate));
+});
+
+socket.on('viewer-left', ({viewerId}) => {
+  peers[viewerId]?.close(); delete peers[viewerId];
+  viewers = Math.max(0,viewers-1);
+  document.getElementById('viewers').textContent = viewers;
+  log('inf','OBS disconnected ('+viewers+' remaining)');
+});
+
+function showOBS(roomId) {
+  const url = `${location.origin}/obs.html?room=${encodeURIComponent(roomId)}`;
+  document.getElementById('obsUrl').textContent = url;
+  document.getElementById('obsBox').style.display = 'block';
+}
+
+function copyOBS() {
+  navigator.clipboard.writeText(document.getElementById('obsUrl').textContent);
+  log('ok','OBS URL copied!');
+}
+
+function log(type,msg) {
+  const el = document.getElementById('log');
+  const ts = new Date().toLocaleTimeString();
+  el.innerHTML += `<div><span style="color:#2a3a4a">[${ts}]</span> <span class="${type}">${msg}</span></div>`;
+  el.scrollTop = el.scrollHeight;
+}
+
+enumDevices();
+</script>
+</body>
+</html>
